@@ -8,12 +8,17 @@
     "dev": "webpack serve --mode development",
     "build": "webpack --mode production",
     "typecheck": "tsc --noEmit",
-    "clean": "rimraf dist"
+    "clean": "rimraf dist",
+    "sse-mock": "tsx utils/observable-sse-mockup.ts"
   },
   "dependencies": {
     "ol": "file:../openlayers",
     "express": "5.2.1",
-    "cors": "2.8.6"
+    "cors": "2.8.6",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "mobx": "^6.12.0",
+    "mobx-react-lite": "^4.0.5"
   },
   "devDependencies": {
     "typescript": "^5.3.3",
@@ -23,6 +28,9 @@
     "ts-loader": "^9.5.1",
     "css-loader": "^6.10.0",
     "style-loader": "^3.3.4",
-    "rimraf": "^5.0.5"
+    "rimraf": "^5.0.5",
+    "@types/react": "^18.2.55",
+    "@types/react-dom": "^18.2.19",
+    "tsx": "^4.7.0"
   }
 }
