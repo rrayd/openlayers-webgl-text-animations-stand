@@ -11,7 +11,7 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "ol": "file:../ol",
+    "ol": "file:../openlayers",
     "express": "5.2.1",
     "cors": "2.8.6"
   },
