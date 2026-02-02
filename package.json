@@ -1,0 +1,26 @@
+{
+  "name": "webgl-text-animation-demo",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Isolated demo for testing OpenLayers fork with WebGL text support",
+  "scripts": {
+    "dev": "webpack serve --mode development",
+    "build": "webpack --mode production",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "ol": "file:../ol"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "webpack": "^5.90.0",
+    "webpack-cli": "^5.1.4",
+    "webpack-dev-server": "^4.15.1",
+    "ts-loader": "^9.5.1",
+    "css-loader": "^6.10.0",
+    "style-loader": "^3.3.4",
+    "rimraf": "^5.0.5"
+  }
+}
