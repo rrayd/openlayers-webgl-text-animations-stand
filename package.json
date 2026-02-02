@@ -11,7 +11,9 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "ol": "file:../ol"
+    "ol": "file:../ol",
+    "express": "5.2.1",
+    "cors": "2.8.6"
   },
   "devDependencies": {
     "typescript": "^5.3.3",
