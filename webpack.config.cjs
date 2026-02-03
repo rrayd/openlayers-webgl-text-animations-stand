@@ -13,7 +13,7 @@ const config = {
   resolve: {
     extensions: ['.ts', '.tsx', '.js'],
     alias: {
-      ol: path.resolve(__dirname, '..', 'openlayers', 'src', 'ol'),
+      ol: path.resolve(__dirname, '..', 'openlayers', 'build', 'ol'),
     },
   },
   module: {
