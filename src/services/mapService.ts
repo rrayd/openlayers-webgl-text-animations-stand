@@ -7,17 +7,25 @@ import Point from 'ol/geom/Point';
 import VectorSource from 'ol/source/Vector';
 import WebGLVectorLayer from 'ol/layer/WebGLVector';
 import { fromLonLat } from 'ol/proj';
+import type { FlatStyle, FlatStyleLike } from 'ol/style/flat';
 
 type ObservableFeatureData = {
   id: string;
   latitude?: number;
   longitude?: number;
   fullName?: string;
+  state?: 0 | 3;
 };
 
 let mapInstance: OlMap | null = null;
 const observableSource = new VectorSource();
 const DEFAULT_ANIMATION_MS = 250;
+const MIN_PIXEL_MOVE = 0.5;
+const FPS_LIMIT_30 = 1000 / 30;
+const FPS_LIMIT_10 = 1000 / 10;
+const TELEPORT_THRESHOLD = 6000;
+const FPS_10_THRESHOLD = 4000;
+const FPS_30_THRESHOLD = 2000;
 const animationTargets = new Map<
   string,
   {
@@ -29,29 +37,60 @@ const animationTargets = new Map<
   }
 >();
 let animationFrameId = 0;
+let lastAnimationStepTime = 0;
+let observableCount = 0;
 
-const iconSvg = encodeURIComponent(
+const svgToDataUrl = (svg: string) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+
+const iconOkSrc = svgToDataUrl(
   '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">' +
-    '<rect width="16" height="16" fill="black" />' +
+    '<circle cx="8" cy="8" r="7" fill="#2f855a" />' +
+    '<circle cx="8" cy="8" r="3" fill="#e6fffa" />' +
     '</svg>'
 );
-const iconSrc = `data:image/svg+xml;utf8,${iconSvg}`;
+const iconAlertSrc = svgToDataUrl(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">' +
+    '<rect x="3" y="3" width="10" height="10" fill="#d97706" transform="rotate(45 8 8)" />' +
+    '<circle cx="8" cy="8" r="2.2" fill="#fff7ed" />' +
+    '</svg>'
+);
+const baseStyle: FlatStyle = {
+  'icon-width': 16,
+  'icon-height': 16,
+  'icon-opacity': 1,
+  'icon-declutter-mode': 'none',
+  'text-value': ['get', 'fullName'],
+  'text-offset-x': 14,
+  'text-offset-y': 2,
+  'text-font': '12px sans-serif',
+  'text-fill-color': '#08121b',
+  'text-stroke-color': '#ffffffbd',
+  'text-align': 'left',
+  'text-declutter-mode': 'none',
+  'text-stroke-width': 2,
+};
+
+const observableStyle: FlatStyleLike = [
+  {
+    filter: ['==', ['get', 'state'], 3],
+    style: {
+      ...baseStyle,
+      'icon-src': iconAlertSrc,
+    },
+  },
+  {
+    else: true,
+    style: {
+      ...baseStyle,
+      'icon-src': iconOkSrc,
+    },
+  },
+];
+
 const observableLayer = new WebGLVectorLayer({
   source: observableSource,
-  style: {
-    'icon-src': iconSrc,
-    'icon-width': 16,
-    'icon-height': 16,
-    'icon-opacity': 1,
-    'text-value': ['get', 'fullName'],
-    'text-offset-x': 12,
-    'text-offset-y': 2,
-    'text-font': '12px "Segoe UI", Arial, sans-serif',
-    'text-fill-color': '#111111',
-    'text-stroke-color': '#ffffff',
-    'text-declutter-mode': 'none',
-    'text-stroke-width': 2,
-  },
+  style: observableStyle,
 });
 
 export function initializeMap(containerId: string) {
@@ -61,8 +100,6 @@ export function initializeMap(containerId: string) {
 
   mapInstance = new OlMap({
     target: containerId,
-    // Workaround for WebGL text overlay drift on HiDPI displays.
-    // Forces a 1:1 pixel ratio so text and icons stay aligned while zooming.
     pixelRatio: 1,
     layers: [
       new TileLayer({
@@ -85,11 +122,34 @@ function nowMs() {
     : Date.now();
 }
 
+function getFrameIntervalMs(count: number) {
+  if (count > TELEPORT_THRESHOLD) {
+    return Number.POSITIVE_INFINITY;
+  }
+  if (count > FPS_10_THRESHOLD) {
+    return FPS_LIMIT_10;
+  }
+  if (count > FPS_30_THRESHOLD) {
+    return FPS_LIMIT_30;
+  }
+  return 0;
+}
+
 function setFeatureLabel(feature: Feature, data: ObservableFeatureData) {
   if (typeof data.fullName === 'string') {
-    feature.set('fullName', data.fullName);
+    if (feature.get('fullName') !== data.fullName) {
+      feature.set('fullName', data.fullName);
+    }
   } else if (feature.get('fullName') == null) {
     feature.set('fullName', '');
+  }
+}
+
+function setFeatureState(feature: Feature, data: ObservableFeatureData) {
+  if (data.state === 0 || data.state === 3) {
+    if (feature.get('state') !== data.state) {
+      feature.set('state', data.state);
+    }
   }
 }
 
@@ -100,14 +160,47 @@ function setFeatureTarget(feature: Feature<Point>, data: ObservableFeatureData) 
 
   const target = fromLonLat([data.longitude, data.latitude]) as [number, number];
   const geometry = feature.getGeometry();
-  const current = geometry ? geometry.getCoordinates() : target;
   const id = String(feature.getId());
+  const now = nowMs();
+  const existing = animationTargets.get(id);
+  let current = geometry ? geometry.getCoordinates() : target;
+  const frameInterval = getFrameIntervalMs(observableCount);
+
+  if (existing) {
+    const progress = Math.min(
+      1,
+      (now - existing.startTime) / existing.duration
+    );
+    current = [
+      existing.start[0] + (existing.end[0] - existing.start[0]) * progress,
+      existing.start[1] + (existing.end[1] - existing.start[1]) * progress,
+    ];
+  }
+
+  const resolution = mapInstance?.getView().getResolution();
+  if (resolution) {
+    const minDelta = resolution * MIN_PIXEL_MOVE;
+    if (
+      Math.abs(target[0] - current[0]) < minDelta &&
+      Math.abs(target[1] - current[1]) < minDelta
+    ) {
+      return;
+    }
+  }
+
+  if (frameInterval === Number.POSITIVE_INFINITY) {
+    if (geometry) {
+      geometry.setCoordinates([target[0], target[1]]);
+    }
+    animationTargets.delete(id);
+    return;
+  }
 
   animationTargets.set(id, {
     feature,
     start: [current[0], current[1]],
     end: target,
-    startTime: nowMs(),
+    startTime: now,
     duration: DEFAULT_ANIMATION_MS,
   });
 
@@ -118,6 +211,24 @@ function setFeatureTarget(feature: Feature<Point>, data: ObservableFeatureData) 
 
 function stepAnimations(timestamp: number) {
   animationFrameId = 0;
+  const frameInterval = getFrameIntervalMs(observableCount);
+
+  if (frameInterval === Number.POSITIVE_INFINITY) {
+    for (const [id, animation] of animationTargets) {
+      const geometry = animation.feature.getGeometry();
+      if (geometry) {
+        geometry.setCoordinates([animation.end[0], animation.end[1]]);
+      }
+      animationTargets.delete(id);
+    }
+    return;
+  }
+
+  if (frameInterval > 0 && timestamp - lastAnimationStepTime < frameInterval) {
+    animationFrameId = requestAnimationFrame(stepAnimations);
+    return;
+  }
+  lastAnimationStepTime = timestamp;
 
   for (const [id, animation] of animationTargets) {
     const { feature, start, end, startTime, duration } = animation;
@@ -150,6 +261,7 @@ function createFeature(data: ObservableFeatureData) {
   const feature = new Feature({
     geometry: new Point(fromLonLat([data.longitude, data.latitude])),
     fullName: data.fullName ?? '',
+    state: data.state ?? 0,
   });
 
   feature.setId(data.id);
@@ -165,6 +277,7 @@ export function upsertObservableFeature(data: ObservableFeatureData) {
   if (existing) {
     const feature = existing as Feature<Point>;
     setFeatureLabel(feature, data);
+    setFeatureState(feature, data);
     setFeatureTarget(feature, data);
     return;
   }
@@ -172,6 +285,7 @@ export function upsertObservableFeature(data: ObservableFeatureData) {
   const feature = createFeature(data);
   if (feature) {
     observableSource.addFeature(feature);
+    observableCount += 1;
   }
 }
 
@@ -191,6 +305,7 @@ export function addObservableBatch(observables: ObservableFeatureData[]) {
     if (existing) {
       const feature = existing as Feature<Point>;
       setFeatureLabel(feature, data);
+      setFeatureState(feature, data);
       setFeatureTarget(feature, data);
       continue;
     }
@@ -203,5 +318,6 @@ export function addObservableBatch(observables: ObservableFeatureData[]) {
 
   if (toAdd.length > 0) {
     observableSource.addFeatures(toAdd);
+    observableCount += toAdd.length;
   }
 }

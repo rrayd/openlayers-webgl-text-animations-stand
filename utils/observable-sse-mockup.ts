@@ -7,6 +7,7 @@
 
 import express, { Request, Response } from 'express';
 import cors from 'cors';
+import { fakerRU } from '@faker-js/faker';
 
 // --- КОНФИГУРАЦИЯ ЧЕРЕЗ ENV ---
 const PORT = process.env.PORT || 3000;
@@ -62,6 +63,35 @@ const observableDb: IObservable[] = [];
 const randomLat = () => 55.75 + (Math.random() - 0.5) * 0.1;
 const randomLon = () => 37.61 + (Math.random() - 0.5) * 0.1;
 const randomId = () => Math.random().toString(36).substring(2, 11);
+const elvenFirstNames = [
+  'Элронд',
+  'Галадриэль',
+  'Леголас',
+  'Трандуил',
+  'Арвен',
+  'Лютиэн',
+  'Феанор',
+  'Маэглин',
+  'Финголфин',
+  'Эарендил',
+];
+const elvenLastNames = [
+  'Серебролист',
+  'Звездный',
+  'Лесной',
+  'Лунный',
+  'Светлый',
+  'Певец Ветра',
+  'Тихий Ручей',
+  'Лунный Страж',
+  'Сумеречный',
+  'Зеленолист',
+];
+const randomFrom = (list: string[]) => list[Math.floor(Math.random() * list.length)];
+const generateFullName = () =>
+  Math.random() < 0.35
+    ? `${randomFrom(elvenFirstNames)} ${randomFrom(elvenLastNames)}`
+    : fakerRU.person.fullName();
 
 console.log('--- PREPARING DATA ---');
 console.log(`Generating ${TOTAL_OBSERVABLES} observables...`);
@@ -69,12 +99,12 @@ console.log(`Generating ${TOTAL_OBSERVABLES} observables...`);
 for (let i = 0; i < TOTAL_OBSERVABLES; i++) {
   observableDb.push({
     id: randomId(),
-    fullName: `Worker-${i + 1}`,
+    fullName: generateFullName(),
     latitude: randomLat(),
     longitude: randomLon(),
     lastActivity: Date.now(),
     jobType: 'delivery',
-    state: 0,
+    state: Math.random() < 0.25 ? 3 : 0,
     altitude: 150,
     speed: 0,
     device: 0,
@@ -107,19 +137,22 @@ app.get('/realtime', (req: Request, res: Response) => {
   const generateUpdate = (): Partial<IObservable> => {
     const randomIndex = Math.floor(Math.random() * observableDb.length);
     const target = observableDb[randomIndex];
-    // const isMovement = Math.random() > 0.2;
 
-    // if (isMovement) {
     const newLat = (target.latitude || 0) + (Math.random() - 0.5) * 0.002;
     const newLon = (target.longitude || 0) + (Math.random() - 0.5) * 0.002;
     target.latitude = newLat;
     target.longitude = newLon;
-    return { id: target.id, latitude: newLat, longitude: newLon };
-    // } else {
-    //   const newState = target.state === 0 ? 3 : 0;
-    //   target.state = newState;
-    //   return { id: target.id, state: newState };
-    // }
+
+    if (Math.random() < 0.05) {
+      target.state = target.state === 0 ? 3 : 0;
+    }
+
+    return {
+      id: target.id,
+      latitude: newLat,
+      longitude: newLon,
+      state: target.state,
+    };
   };
 
   let initInterval: NodeJS.Timeout | null = null;
