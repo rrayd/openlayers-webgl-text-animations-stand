@@ -4,6 +4,8 @@
     "lib": ["ES2020", "DOM"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "allowJs": true,
+    "checkJs": false,
     "baseUrl": ".",
     "paths": {
       "ol": ["../openlayers/src/ol"],
@@ -15,5 +17,5 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src"]
+  "include": ["src", "../openlayers/src/ol/**/*.js"]
 }

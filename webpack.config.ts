@@ -39,7 +39,26 @@ const config: Configuration = {
     },
     hot: true,
     historyApiFallback: true,
+
+    // Слушаем IPv4 на всех интерфейсах (важно для WSL)
+    host: '0.0.0.0',
     port: 9001,
+
+    // Чтобы Windows/браузер могли ходить не только на "localhost"
+    allowedHosts: 'all',
+
+    // Чтобы клиент WDS/WS не пытался цепляться к localhost
+    client: {
+      webSocketURL: {
+        hostname: '0.0.0.0',
+        port: 9001,
+        protocol: 'ws',
+      },
+    },
+
+    // (Опционально) чтобы сервер печатал адреса “как есть”, без подмен
+    // это влияет на лог, не на биндинг
+    compress: true,
   },
   devtool: 'source-map',
 };

@@ -17,6 +17,32 @@ body,
   font-size: 16px;
   background: #0f172a;
   color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app__title {
+  font-weight: 600;
+}
+
+.app__button {
+  border: 1px solid #94a3b8;
+  background: #1e293b;
+  color: #e2e8f0;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.app__button:hover {
+  background: #334155;
+}
+
+.app__button:active {
+  background: #475569;
 }
 
 .app__map {
