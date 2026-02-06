@@ -49,6 +49,7 @@ export function startRealtimeStream(endpoint = '/realtime') {
     try {
       const payload = JSON.parse((event as MessageEvent<string>).data) as ObservablePayload;
       if (payload?.observable) {
+        console.log('payload?.observable', payload?.observable);
         upsertObservableFeature(payload.observable);
       }
     } catch (error) {

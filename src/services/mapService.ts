@@ -21,11 +21,10 @@ let mapInstance: OlMap | null = null;
 const observableSource = new VectorSource();
 const DEFAULT_ANIMATION_MS = 250;
 const MIN_PIXEL_MOVE = 0.5;
-const FPS_LIMIT_30 = 1000 / 30;
-const FPS_LIMIT_10 = 1000 / 10;
-const TELEPORT_THRESHOLD = 6000;
-const FPS_10_THRESHOLD = 4000;
-const FPS_30_THRESHOLD = 2000;
+const FRAME_INTERVAL_SMOOTHING = 0.2;
+const FRAME_INTERVAL_MULTIPLIER = 1.5;
+const MAX_FRAME_INTERVAL_MS = 1000;
+// Цели анимации: старт/конец/время для каждой точки.
 const animationTargets = new Map<
   string,
   {
@@ -38,7 +37,8 @@ const animationTargets = new Map<
 >();
 let animationFrameId = 0;
 let lastAnimationStepTime = 0;
-let observableCount = 0;
+let adaptiveFrameIntervalMs = 0;
+let animationStepAvgMs = 0;
 
 const svgToDataUrl = (svg: string) =>
   `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -88,9 +88,12 @@ const observableStyle: FlatStyleLike = [
   },
 ];
 
+// Троттлинг текста теперь авто-адаптивный и живет в библиотеке (textRenderThrottleMs = 'auto').
 const observableLayer = new WebGLVectorLayer({
   source: observableSource,
   style: observableStyle,
+  // Hit-detection нам не нужен, отключаем ради производительности.
+  disableHitDetection: true,
 });
 
 export function initializeMap(containerId: string) {
@@ -122,17 +125,21 @@ function nowMs() {
     : Date.now();
 }
 
-function getFrameIntervalMs(count: number) {
-  if (count > TELEPORT_THRESHOLD) {
-    return Number.POSITIVE_INFINITY;
+function updateAdaptiveFrameInterval(stepDurationMs: number) {
+  if (!Number.isFinite(stepDurationMs) || stepDurationMs <= 0) {
+    return;
   }
-  if (count > FPS_10_THRESHOLD) {
-    return FPS_LIMIT_10;
-  }
-  if (count > FPS_30_THRESHOLD) {
-    return FPS_LIMIT_30;
-  }
-  return 0;
+  animationStepAvgMs = animationStepAvgMs
+    ? animationStepAvgMs * (1 - FRAME_INTERVAL_SMOOTHING) +
+      stepDurationMs * FRAME_INTERVAL_SMOOTHING
+    : stepDurationMs;
+  adaptiveFrameIntervalMs = Math.min(
+    MAX_FRAME_INTERVAL_MS,
+    Math.max(
+      0,
+      Math.ceil(animationStepAvgMs * FRAME_INTERVAL_MULTIPLIER)
+    )
+  );
 }
 
 function setFeatureLabel(feature: Feature, data: ObservableFeatureData) {
@@ -158,13 +165,13 @@ function setFeatureTarget(feature: Feature<Point>, data: ObservableFeatureData) 
     return;
   }
 
+  // Новая целевая позиция в проекции карты.
   const target = fromLonLat([data.longitude, data.latitude]) as [number, number];
   const geometry = feature.getGeometry();
   const id = String(feature.getId());
   const now = nowMs();
   const existing = animationTargets.get(id);
   let current = geometry ? geometry.getCoordinates() : target;
-  const frameInterval = getFrameIntervalMs(observableCount);
 
   if (existing) {
     const progress = Math.min(
@@ -188,14 +195,6 @@ function setFeatureTarget(feature: Feature<Point>, data: ObservableFeatureData) 
     }
   }
 
-  if (frameInterval === Number.POSITIVE_INFINITY) {
-    if (geometry) {
-      geometry.setCoordinates([target[0], target[1]]);
-    }
-    animationTargets.delete(id);
-    return;
-  }
-
   animationTargets.set(id, {
     feature,
     start: [current[0], current[1]],
@@ -211,25 +210,19 @@ function setFeatureTarget(feature: Feature<Point>, data: ObservableFeatureData) 
 
 function stepAnimations(timestamp: number) {
   animationFrameId = 0;
-  const frameInterval = getFrameIntervalMs(observableCount);
+  const frameInterval = adaptiveFrameIntervalMs;
 
-  if (frameInterval === Number.POSITIVE_INFINITY) {
-    for (const [id, animation] of animationTargets) {
-      const geometry = animation.feature.getGeometry();
-      if (geometry) {
-        geometry.setCoordinates([animation.end[0], animation.end[1]]);
-      }
-      animationTargets.delete(id);
-    }
-    return;
-  }
-
+  // Если предыдущие шаги были тяжёлыми, автоматически снижаем частоту обновления.
   if (frameInterval > 0 && timestamp - lastAnimationStepTime < frameInterval) {
     animationFrameId = requestAnimationFrame(stepAnimations);
     return;
   }
   lastAnimationStepTime = timestamp;
 
+  const stepStart = nowMs();
+
+  // Плавно интерполируем позицию и обновляем геометрию.
+  // WebGL-слой сам обновит GPU-буферы, а текст будет обновляться с авто-троттлингом.
   for (const [id, animation] of animationTargets) {
     const { feature, start, end, startTime, duration } = animation;
     const geometry = feature.getGeometry();
@@ -247,6 +240,8 @@ function stepAnimations(timestamp: number) {
       animationTargets.delete(id);
     }
   }
+
+  updateAdaptiveFrameInterval(nowMs() - stepStart);
 
   if (animationTargets.size > 0) {
     animationFrameId = requestAnimationFrame(stepAnimations);
@@ -285,7 +280,6 @@ export function upsertObservableFeature(data: ObservableFeatureData) {
   const feature = createFeature(data);
   if (feature) {
     observableSource.addFeature(feature);
-    observableCount += 1;
   }
 }
 
@@ -318,6 +312,5 @@ export function addObservableBatch(observables: ObservableFeatureData[]) {
 
   if (toAdd.length > 0) {
     observableSource.addFeatures(toAdd);
-    observableCount += toAdd.length;
   }
 }
