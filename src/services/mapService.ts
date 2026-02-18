@@ -65,10 +65,10 @@ const baseStyle: FlatStyle = {
   'text-offset-y': 2,
   'text-font': '12px sans-serif',
   'text-fill-color': '#08121b',
-  'text-stroke-color': '#ffffffbd',
+  'text-background-fill-color': 'rgba(255, 255, 255, 0.55)',
+  'text-padding': [2, 4, 2, 4],
   'text-align': 'left',
   'text-declutter-mode': 'none',
-  'text-stroke-width': 2,
 };
 
 const observableStyle: FlatStyleLike = [
