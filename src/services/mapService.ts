@@ -24,6 +24,9 @@ const MIN_PIXEL_MOVE = 0.5;
 const FRAME_INTERVAL_SMOOTHING = 0.2;
 const FRAME_INTERVAL_MULTIPLIER = 1.5;
 const MAX_FRAME_INTERVAL_MS = 1000;
+const TEXT_PANEL_UPDATE_MS = 250;
+const TEXT_PANEL_STALE_MS = 1500;
+const TEXT_PANEL_HZ_SMOOTHING = 0.2;
 // Цели анимации: старт/конец/время для каждой точки.
 const animationTargets = new Map<
   string,
@@ -39,6 +42,23 @@ let animationFrameId = 0;
 let lastAnimationStepTime = 0;
 let adaptiveFrameIntervalMs = 0;
 let animationStepAvgMs = 0;
+let textProfilingPanel: HTMLDivElement | null = null;
+let textProfilingTimerId: number | null = null;
+let textRenderHzAvg = 0;
+let textRebuildHzAvg = 0;
+let lastTextRenderStamp = -Infinity;
+let lastTextRebuildStamp = -Infinity;
+
+type TextProfilingRenderer = {
+  currentFpsAvg_?: number;
+  textRebuildDurationAvgMs_?: number;
+  textRenderDurationAvgMs_?: number;
+  textRenderThrottleMs_?: number;
+  textOverlayRenderThrottleMs_?: number;
+  lastTextRenderTime_?: number;
+  lastTextOverlayRenderTime_?: number;
+  gpuStaticLabelReady_?: boolean;
+};
 
 const svgToDataUrl = (svg: string) =>
   `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -94,6 +114,8 @@ const observableLayer = new WebGLVectorLayer({
   style: observableStyle,
   // Hit-detection нам не нужен, отключаем ради производительности.
   disableHitDetection: true,
+  // "Мягкий" static-label: текст в GPU-атласе, с обновлением при add/remove/property changes.
+  gpuStaticLabel: 'glyph-soft',
 });
 
 export function initializeMap(containerId: string) {
@@ -116,6 +138,8 @@ export function initializeMap(containerId: string) {
     }),
   });
 
+  ensureTextProfilingPanel();
+
   return mapInstance;
 }
 
@@ -123,6 +147,124 @@ function nowMs() {
   return typeof performance !== 'undefined' && performance.now
     ? performance.now()
     : Date.now();
+}
+
+function toFiniteNumber(value: unknown, fallback = 0) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : fallback;
+}
+
+function updateHzAverage(previousStamp: number, nextStamp: number, average: number) {
+  if (!Number.isFinite(previousStamp) || previousStamp <= 0) {
+    return average;
+  }
+  if (!Number.isFinite(nextStamp) || nextStamp <= previousStamp) {
+    return average;
+  }
+
+  const delta = nextStamp - previousStamp;
+  if (delta <= 0) {
+    return average;
+  }
+
+  const hz = 1000 / delta;
+  return average
+    ? average * (1 - TEXT_PANEL_HZ_SMOOTHING) + hz * TEXT_PANEL_HZ_SMOOTHING
+    : hz;
+}
+
+function refreshTextProfilingPanel() {
+  if (!textProfilingPanel || !mapInstance) {
+    return;
+  }
+
+  const renderer = observableLayer.getRenderer() as
+    | TextProfilingRenderer
+    | null;
+  if (!renderer) {
+    textProfilingPanel.textContent = 'text: renderer init...';
+    return;
+  }
+
+  const overlayRenderStamp = toFiniteNumber(renderer.lastTextOverlayRenderTime_, -Infinity);
+  if (overlayRenderStamp > lastTextRenderStamp) {
+    textRenderHzAvg = updateHzAverage(lastTextRenderStamp, overlayRenderStamp, textRenderHzAvg);
+    lastTextRenderStamp = overlayRenderStamp;
+  }
+
+  const rebuildStamp = toFiniteNumber(renderer.lastTextRenderTime_, -Infinity);
+  if (rebuildStamp > lastTextRebuildStamp) {
+    textRebuildHzAvg = updateHzAverage(lastTextRebuildStamp, rebuildStamp, textRebuildHzAvg);
+    lastTextRebuildStamp = rebuildStamp;
+  }
+
+  const now = nowMs();
+  const renderHz =
+    now - lastTextRenderStamp > TEXT_PANEL_STALE_MS ? 0 : textRenderHzAvg;
+  const rebuildHz =
+    now - lastTextRebuildStamp > TEXT_PANEL_STALE_MS ? 0 : textRebuildHzAvg;
+  const mapFps = toFiniteNumber(renderer.currentFpsAvg_);
+  const renderAvgMs = toFiniteNumber(renderer.textRenderDurationAvgMs_);
+  const rebuildAvgMs = toFiniteNumber(renderer.textRebuildDurationAvgMs_);
+  const rebuildThrottle = toFiniteNumber(renderer.textRenderThrottleMs_);
+  const overlayThrottle = toFiniteNumber(renderer.textOverlayRenderThrottleMs_);
+  const textMode = renderer.gpuStaticLabelReady_ ? 'gpu-atlas' : 'overlay';
+
+  textProfilingPanel.textContent = [
+    `text:${textMode}`,
+    `map:${mapFps.toFixed(1)}fps`,
+    `render:${renderAvgMs.toFixed(1)}ms ${renderHz.toFixed(1)}Hz`,
+    `rebuild:${rebuildAvgMs.toFixed(1)}ms ${rebuildHz.toFixed(1)}Hz`,
+    `thr:${rebuildThrottle.toFixed(0)}/${overlayThrottle.toFixed(0)}ms`,
+  ].join(' | ');
+}
+
+function ensureTextProfilingPanel() {
+  if (
+    typeof document === 'undefined' ||
+    typeof window === 'undefined' ||
+    !mapInstance ||
+    textProfilingPanel
+  ) {
+    return;
+  }
+
+  const target = mapInstance.getTargetElement();
+  if (!target) {
+    return;
+  }
+
+  if (window.getComputedStyle(target).position === 'static') {
+    target.style.position = 'relative';
+  }
+
+  const panel = document.createElement('div');
+  panel.style.position = 'absolute';
+  panel.style.left = '8px';
+  panel.style.bottom = '8px';
+  panel.style.zIndex = '20';
+  panel.style.pointerEvents = 'none';
+  panel.style.font = '12px/1.25 monospace';
+  panel.style.color = '#d5ffef';
+  panel.style.background = 'rgba(6, 12, 18, 0.74)';
+  panel.style.border = '1px solid rgba(95, 255, 193, 0.35)';
+  panel.style.borderRadius = '6px';
+  panel.style.padding = '6px 8px';
+  panel.style.maxWidth = '95%';
+  panel.style.whiteSpace = 'nowrap';
+  panel.textContent = 'text: waiting metrics...';
+  target.appendChild(panel);
+
+  textProfilingPanel = panel;
+  refreshTextProfilingPanel();
+
+  if (textProfilingTimerId === null) {
+    textProfilingTimerId = window.setInterval(
+      refreshTextProfilingPanel,
+      TEXT_PANEL_UPDATE_MS
+    );
+  }
 }
 
 function updateAdaptiveFrameInterval(stepDurationMs: number) {
