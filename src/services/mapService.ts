@@ -9,16 +9,15 @@ import WebGLVectorLayer from 'ol/layer/WebGLVector';
 import { fromLonLat } from 'ol/proj';
 import type { FlatStyle, FlatStyleLike } from 'ol/style/flat';
 
-type ObservableFeatureData = {
+type MarkerFeatureData = {
   id: string;
   latitude?: number;
   longitude?: number;
   fullName?: string;
-  state?: 0 | 3;
 };
 
 let mapInstance: OlMap | null = null;
-const observableSource = new VectorSource();
+const markerSource = new VectorSource();
 const DEFAULT_ANIMATION_MS = 250;
 const MIN_PIXEL_MOVE = 0.5;
 const FRAME_INTERVAL_SMOOTHING = 0.2;
@@ -48,6 +47,7 @@ let textRenderHzAvg = 0;
 let textRebuildHzAvg = 0;
 let lastTextRenderStamp = -Infinity;
 let lastTextRebuildStamp = -Infinity;
+const LISAKOVSK_CENTER = fromLonLat([62.497, 52.545]);
 
 type TextProfilingRenderer = {
   currentFpsAvg_?: number;
@@ -63,19 +63,14 @@ type TextProfilingRenderer = {
 const svgToDataUrl = (svg: string) =>
   `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 
-const iconOkSrc = svgToDataUrl(
+const markerIconSrc = svgToDataUrl(
   '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">' +
-    '<circle cx="8" cy="8" r="7" fill="#2f855a" />' +
-    '<circle cx="8" cy="8" r="3" fill="#e6fffa" />' +
-    '</svg>'
-);
-const iconAlertSrc = svgToDataUrl(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">' +
-    '<rect x="3" y="3" width="10" height="10" fill="#d97706" transform="rotate(45 8 8)" />' +
-    '<circle cx="8" cy="8" r="2.2" fill="#fff7ed" />' +
+    '<circle cx="8" cy="8" r="7" fill="#4b5563" />' +
+    '<circle cx="8" cy="8" r="3" fill="#f8fafc" />' +
     '</svg>'
 );
 const baseStyle: FlatStyle = {
+  'icon-src': markerIconSrc,
   'icon-width': 16,
   'icon-height': 16,
   'icon-opacity': 1,
@@ -83,35 +78,20 @@ const baseStyle: FlatStyle = {
   'text-value': ['get', 'fullName'],
   'text-offset-x': 14,
   'text-offset-y': 2,
-  'text-font': '12px sans-serif',
-  'text-fill-color': '#08121b',
-  'text-background-fill-color': 'rgba(255, 255, 255, 0.55)',
+  'text-font': '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  'text-fill-color': '#101820',
+  'text-background-fill-color': 'rgba(248, 250, 252, 0.78)',
   'text-padding': [2, 4, 2, 4],
   'text-align': 'left',
   'text-declutter-mode': 'none',
 };
 
-const observableStyle: FlatStyleLike = [
-  {
-    filter: ['==', ['get', 'state'], 3],
-    style: {
-      ...baseStyle,
-      'icon-src': iconAlertSrc,
-    },
-  },
-  {
-    else: true,
-    style: {
-      ...baseStyle,
-      'icon-src': iconOkSrc,
-    },
-  },
-];
+const markerStyle: FlatStyleLike = [baseStyle];
 
 // Троттлинг текста теперь авто-адаптивный и живет в библиотеке (textRenderThrottleMs = 'auto').
-const observableLayer = new WebGLVectorLayer({
-  source: observableSource,
-  style: observableStyle,
+const markerLayer = new WebGLVectorLayer({
+  source: markerSource,
+  style: markerStyle,
   // Hit-detection нам не нужен, отключаем ради производительности.
   disableHitDetection: true,
   // "Мягкий" static-label: текст в GPU-атласе, с обновлением при add/remove/property changes.
@@ -130,11 +110,11 @@ export function initializeMap(containerId: string) {
       new TileLayer({
         source: new OSM(),
       }),
-      observableLayer,
+      markerLayer,
     ],
     view: new View({
-      center: [0, 0],
-      zoom: 2,
+      center: LISAKOVSK_CENTER,
+      zoom: 11,
     }),
   });
 
@@ -179,7 +159,7 @@ function refreshTextProfilingPanel() {
     return;
   }
 
-  const renderer = observableLayer.getRenderer() as
+  const renderer = markerLayer.getRenderer() as
     | TextProfilingRenderer
     | null;
   if (!renderer) {
@@ -284,7 +264,7 @@ function updateAdaptiveFrameInterval(stepDurationMs: number) {
   );
 }
 
-function setFeatureLabel(feature: Feature, data: ObservableFeatureData) {
+function setFeatureLabel(feature: Feature, data: MarkerFeatureData) {
   if (typeof data.fullName === 'string') {
     if (feature.get('fullName') !== data.fullName) {
       feature.set('fullName', data.fullName);
@@ -294,15 +274,7 @@ function setFeatureLabel(feature: Feature, data: ObservableFeatureData) {
   }
 }
 
-function setFeatureState(feature: Feature, data: ObservableFeatureData) {
-  if (data.state === 0 || data.state === 3) {
-    if (feature.get('state') !== data.state) {
-      feature.set('state', data.state);
-    }
-  }
-}
-
-function setFeatureTarget(feature: Feature<Point>, data: ObservableFeatureData) {
+function setFeatureTarget(feature: Feature<Point>, data: MarkerFeatureData) {
   if (typeof data.longitude !== 'number' || typeof data.latitude !== 'number') {
     return;
   }
@@ -390,7 +362,7 @@ function stepAnimations(timestamp: number) {
   }
 }
 
-function createFeature(data: ObservableFeatureData) {
+function createFeature(data: MarkerFeatureData) {
   if (typeof data.longitude !== 'number' || typeof data.latitude !== 'number') {
     return null;
   }
@@ -398,50 +370,47 @@ function createFeature(data: ObservableFeatureData) {
   const feature = new Feature({
     geometry: new Point(fromLonLat([data.longitude, data.latitude])),
     fullName: data.fullName ?? '',
-    state: data.state ?? 0,
   });
 
   feature.setId(data.id);
   return feature;
 }
 
-export function upsertObservableFeature(data: ObservableFeatureData) {
+export function upsertMarkerFeature(data: MarkerFeatureData) {
   if (!data?.id) {
     return;
   }
 
-  const existing = observableSource.getFeatureById(data.id);
+  const existing = markerSource.getFeatureById(data.id);
   if (existing) {
     const feature = existing as Feature<Point>;
     setFeatureLabel(feature, data);
-    setFeatureState(feature, data);
     setFeatureTarget(feature, data);
     return;
   }
 
   const feature = createFeature(data);
   if (feature) {
-    observableSource.addFeature(feature);
+    markerSource.addFeature(feature);
   }
 }
 
-export function addObservableBatch(observables: ObservableFeatureData[]) {
-  if (!Array.isArray(observables) || observables.length === 0) {
+export function addMarkerBatch(markers: MarkerFeatureData[]) {
+  if (!Array.isArray(markers) || markers.length === 0) {
     return;
   }
 
   const toAdd: Feature[] = [];
 
-  for (const data of observables) {
+  for (const data of markers) {
     if (!data?.id) {
       continue;
     }
 
-    const existing = observableSource.getFeatureById(data.id);
+    const existing = markerSource.getFeatureById(data.id);
     if (existing) {
       const feature = existing as Feature<Point>;
       setFeatureLabel(feature, data);
-      setFeatureState(feature, data);
       setFeatureTarget(feature, data);
       continue;
     }
@@ -453,6 +422,6 @@ export function addObservableBatch(observables: ObservableFeatureData[]) {
   }
 
   if (toAdd.length > 0) {
-    observableSource.addFeatures(toAdd);
+    markerSource.addFeatures(toAdd);
   }
 }

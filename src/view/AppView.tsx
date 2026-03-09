@@ -37,7 +37,7 @@ export const AppView = observer(() => {
     <div className="app">
       <header className="app__header">
         <div className="app__title">
-          OpenLayers WebGL Text Animation
+          OpenLayers WebGL Marker Animation
         </div>
         <button
           className="app__button"
@@ -45,8 +45,8 @@ export const AppView = observer(() => {
           onClick={handleRealtimeClick}
         >
           {appViewModel.isRealtimeConnected
-            ? 'Отключиться от sse-observable'
-            : 'Подключиться к sse-observable'}
+            ? 'Disconnect SSE marker stream'
+            : 'Connect SSE marker stream'}
         </button>
       </header>
       <div className="app__map" id={MAP_CONTAINER_ID} />

@@ -9,7 +9,9 @@
     "build": "webpack --mode production",
     "typecheck": "tsc --noEmit",
     "clean": "rimraf dist",
-    "sse-mock": "tsx utils/observable-sse-mockup.ts"
+    "sse-mock": "npm run sse-mock-hard",
+    "sse-mock-hard": "tsx utils/update-webgl-markers-on-sse-hard.ts",
+    "sse-mock-simple": "tsx utils/update-webgl-markers-on-sse-simple.ts"
   },
   "dependencies": {
     "@faker-js/faker": "10.2.0",

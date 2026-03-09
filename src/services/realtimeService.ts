@@ -1,7 +1,7 @@
-import { addObservableBatch, upsertObservableFeature } from './mapService';
+import { addMarkerBatch, upsertMarkerFeature } from './mapService';
 
-type ObservablePayload = {
-  observable?: {
+type MarkerPayload = {
+  marker?: {
     id: string;
     latitude?: number;
     longitude?: number;
@@ -9,8 +9,8 @@ type ObservablePayload = {
   };
 };
 
-type ObservableBatchPayload = {
-  observables?: Array<{
+type MarkerBatchPayload = {
+  markers?: Array<{
     id: string;
     latitude?: number;
     longitude?: number;
@@ -45,26 +45,25 @@ export function startRealtimeStream(endpoint = '/realtime') {
     console.info(`[realtime] connected: ${url}`);
   });
 
-  eventSource.addEventListener('observable', (event) => {
+  eventSource.addEventListener('update_marker', (event) => {
     try {
-      const payload = JSON.parse((event as MessageEvent<string>).data) as ObservablePayload;
-      if (payload?.observable) {
-        console.log('payload?.observable', payload?.observable);
-        upsertObservableFeature(payload.observable);
+      const payload = JSON.parse((event as MessageEvent<string>).data) as MarkerPayload;
+      if (payload?.marker) {
+        upsertMarkerFeature(payload.marker);
       }
     } catch (error) {
-      console.warn('[realtime] failed to parse observable event', error);
+      console.warn('[realtime] failed to parse update_marker event', error);
     }
   });
 
-  eventSource.addEventListener('observable-batch', (event) => {
+  eventSource.addEventListener('update_marker_batch', (event) => {
     try {
-      const payload = JSON.parse((event as MessageEvent<string>).data) as ObservableBatchPayload;
-      if (payload?.observables?.length) {
-        addObservableBatch(payload.observables);
+      const payload = JSON.parse((event as MessageEvent<string>).data) as MarkerBatchPayload;
+      if (payload?.markers?.length) {
+        addMarkerBatch(payload.markers);
       }
     } catch (error) {
-      console.warn('[realtime] failed to parse observable-batch event', error);
+      console.warn('[realtime] failed to parse update_marker_batch event', error);
     }
   });
 

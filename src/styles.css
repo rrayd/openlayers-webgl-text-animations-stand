@@ -1,8 +1,18 @@
 html,
 body,
-#root {
+#root,
+button,
+input,
+textarea,
+select {
   height: 100%;
   margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+body {
+  background: #eef3f7;
+  color: #1f2937;
 }
 
 .app {
@@ -13,24 +23,26 @@ body,
 
 .app__header {
   padding: 12px 16px;
-  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
   font-size: 16px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: linear-gradient(180deg, #27323b 0%, #11181f 100%);
+  color: #f8fbfd;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  border-bottom: 1px solid #0f1720;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset;
 }
 
 .app__title {
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .app__button {
-  border: 1px solid #94a3b8;
-  background: #1e293b;
-  color: #e2e8f0;
+  border: 1px solid #5e6a75;
+  background: #f8fbfd;
+  color: #11181f;
   padding: 6px 12px;
   border-radius: 6px;
   cursor: pointer;
@@ -38,11 +50,11 @@ body,
 }
 
 .app__button:hover {
-  background: #334155;
+  background: #e7edf2;
 }
 
 .app__button:active {
-  background: #475569;
+  background: #d7dfe7;
 }
 
 .app__map {
